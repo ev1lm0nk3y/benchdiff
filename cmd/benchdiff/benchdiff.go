@@ -82,6 +82,7 @@ var benchVars = kong.Vars{
 	"WarmupTimeHelp":       `When warmups are run, set -benchtime=n`,
 	"TagsHelp":             `Set the -tags flag on the go test command`,
 	"StrictDeterministicHelp": `Strictly evaluate deterministic metrics (allocs/op, B/op) for regressions, ignoring statistical significance.`,
+	"DeterministicToleranceHelp": `The minimum percent change before a deterministic metric (allocs/op, B/op) is considered degraded.`,
 }
 
 var groupHelp = kong.Vars{
@@ -102,6 +103,7 @@ var cli struct {
 	OnDegrade int           `kong:"name=on-degrade,default=0,help=${OnDegradeHelp},group='x'"`
 	Tolerance float64       `kong:"default='10.0',help=${ToleranceHelp},group='x'"`
 	StrictDeterministic bool `kong:"help=${StrictDeterministicHelp},group='x'"`
+	DeterministicTolerance float64 `kong:"name=deterministic-tolerance,default='0.0',help=${DeterministicToleranceHelp},group='x'"`
 
 	Bench            string               `kong:"default='.',help=${BenchHelp},group='gotest'"`
 	BenchmarkArgs    string               `kong:"placeholder='args',help=${BenchmarkArgsHelp},group='gotest'"`
@@ -292,9 +294,10 @@ func main() {
 		OutputFormat:       outputFormat,
 		Tolerance:          cli.Tolerance,
 		StrictDeterministic: cli.StrictDeterministic,
+		DeterministicTolerance: cli.DeterministicTolerance,
 	})
 	kctx.FatalIfErrorf(err)
-	if result.HasDegradedResult(cli.Tolerance, cli.StrictDeterministic) {
+	if result.HasDegradedResult(cli.Tolerance, cli.DeterministicTolerance, cli.StrictDeterministic) {
 		os.Exit(cli.OnDegrade)
 	}
 }
