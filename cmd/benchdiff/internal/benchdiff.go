@@ -251,6 +251,7 @@ type RunResultOutputOptions struct {
 	BenchstatFormatter benchstatter.OutputFormatter // default benchstatter.TextFormatter(nil)
 	OutputFormat       string                       // one of json or human. default: human
 	Tolerance          float64
+	StrictDeterministic bool
 }
 
 // WriteOutput outputs the result
@@ -262,6 +263,7 @@ func (r *RunResult) WriteOutput(w io.Writer, opts *RunResultOutputOptions) error
 		BenchstatFormatter: benchstatter.TextFormatter(nil),
 		OutputFormat:       "human",
 		Tolerance:          opts.Tolerance,
+		StrictDeterministic: opts.StrictDeterministic,
 	}
 	if opts.BenchstatFormatter != nil {
 		finalOpts.BenchstatFormatter = opts.BenchstatFormatter
@@ -281,13 +283,13 @@ func (r *RunResult) WriteOutput(w io.Writer, opts *RunResultOutputOptions) error
 	case "human":
 		return r.writeHumanResult(w, benchstatBuf.String())
 	case "json":
-		return r.writeJSONResult(w, benchstatBuf.String(), finalOpts.Tolerance)
+		return r.writeJSONResult(w, benchstatBuf.String(), finalOpts.Tolerance, finalOpts.StrictDeterministic)
 	default:
 		return fmt.Errorf("unknown OutputFormat")
 	}
 }
 
-func (r *RunResult) writeJSONResult(w io.Writer, benchstatResult string, tolerance float64) error {
+func (r *RunResult) writeJSONResult(w io.Writer, benchstatResult string, tolerance float64, strictDeterministic bool) error {
 	type runResultJSON struct {
 		BenchCommand    string `json:"bench_command,omitempty"`
 		HeadSHA         string `json:"head_sha,omitempty"`
@@ -302,7 +304,7 @@ func (r *RunResult) writeJSONResult(w io.Writer, benchstatResult string, toleran
 		BenchstatOutput: benchstatResult,
 		HeadSHA:         r.headSHA,
 		BaseSHA:         r.baseSHA,
-		DegradedResult:  r.HasDegradedResult(tolerance),
+		DegradedResult:  r.HasDegradedResult(tolerance, strictDeterministic),
 	})
 }
 
@@ -329,15 +331,20 @@ func (r *RunResult) writeHumanResult(w io.Writer, benchstatResult string) error 
 }
 
 // HasDegradedResult returns true if there are any rows with DegradingChange and PctDelta over tolerance
-func (r *RunResult) HasDegradedResult(tolerance float64) bool {
-	return r.maxDegradedPct() > tolerance
+func (r *RunResult) HasDegradedResult(tolerance float64, strictDeterministic bool) bool {
+	return r.maxDegradedPct(strictDeterministic) > tolerance
 }
 
-func (r *RunResult) maxDegradedPct() float64 {
+func (r *RunResult) maxDegradedPct(strictDeterministic bool) float64 {
 	max := 0.0
 	for _, table := range r.tables {
+		isDeterministic := table.Metric == "B/op" || table.Metric == "allocs/op"
 		for _, row := range table.Rows {
-			if row.Change != DegradingChange {
+			isDegraded := row.Change == DegradingChange
+			if strictDeterministic && isDeterministic && row.PctDelta > 0 {
+				isDegraded = true
+			}
+			if !isDegraded {
 				continue
 			}
 			if row.PctDelta > max {
